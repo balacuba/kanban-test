@@ -1642,14 +1642,9 @@ const KanbanScreen = () => {
         position: r.position }))
       // SN có mã lỗi lên trước SN trả theo lô AQL (không mã lỗi), rồi mới nhất trước
       .sort((a, b) => (a.code ? 0 : 1) - (b.code ? 0 : 1) || (a.time < b.time ? 1 : a.time > b.time ? -1 : 0));
-    // Đếm theo tên lỗi: "Lệch linh kiện 2 · Hàn giả 1"
-    const byName = new Map<string, number>();
-    details.forEach(d => byName.set(d.name || d.code, (byName.get(d.name || d.code) || 0) + 1));
     const slot = cellPick.row < 0 ? t("xl.total") : view.rows[cellPick.row].slot;
-    return {
-      item: { name: `${stage} · ${slot}`, color: "#d63b3b", count: details.length, details },
-      sub: t("pareto.snSub", { n: details.length, s: Array.from(byName, ([s, c]) => `${s} ${c}`).join(" · ") || "—" })
-    };
+    // Không có dòng đếm theo tên lỗi dưới tiêu đề (sub = null)
+    return { item: { name: `${stage} · ${slot}`, color: "#d63b3b", count: details.length, details }, sub: null };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cellPick, data, view, selected, errorNames]);
 
@@ -1860,7 +1855,7 @@ const KanbanScreen = () => {
 
   return (
     // data-kanban-version: kiểm tra bản đang chạy trên server (F12 → Elements, hoặc Console: document.querySelector(".wo-dash").dataset.kanbanVersion)
-    <div className="wo-dash" ref={rootRef} data-kanban-version="5.5 · 2026-12-03">
+    <div className="wo-dash" ref={rootRef} data-kanban-version="5.6 · 2026-12-03">
       <FilterBar
         open={filtersOpen} onOpen={setFiltersOpen}
         products={products} product={product} onProduct={onProduct}

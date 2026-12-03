@@ -126,11 +126,11 @@ const PCT_TICKS = [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1];
 const shortTime = (s: string) => (s.length >= 16 ? `${s.slice(8, 10)}/${s.slice(5, 7)} ${s.slice(11, 16)}` : s);
 
 /** Bảng nổi: danh sách SN lỗi (mở khi bấm vào cột Pareto, hoặc ô Fail của bảng công đoạn).
- *  sub: dòng mô tả dưới tiêu đề; bỏ trống thì đếm theo công đoạn lỗi.
+ *  sub: dòng mô tả dưới tiêu đề; bỏ trống thì đếm theo công đoạn lỗi; null thì không có dòng này.
  *  hideStage: bỏ cột Công đoạn lỗi (mở từ ô của bảng công đoạn: đã biết công đoạn) */
 export function DefectSnPanel({ item, sub, hideStage = false, onClose }: {
   item: { name: string; color: string; count: number; details?: DefectDetail[] };
-  sub?: string;
+  sub?: string | null;
   hideStage?: boolean;
   onClose: () => void;
 }) {
@@ -155,7 +155,9 @@ export function DefectSnPanel({ item, sub, hideStage = false, onClose }: {
           <span className="sn-dot" style={{ background: item.color }} />
           <div className="sn-title">
             <b>{item.name}</b>
-            <small>{sub || t("pareto.snSub", { n: item.count, s: Array.from(byStage, ([s, c]) => `${s} ${c}`).join(" · ") || "—" })}</small>
+            {sub !== null && (
+              <small>{sub || t("pareto.snSub", { n: item.count, s: Array.from(byStage, ([s, c]) => `${s} ${c}`).join(" · ") || "—" })}</small>
+            )}
           </div>
           <button type="button" ref={closeRef} className="sn-close" onClick={onClose}>{t("pareto.close")}</button>
         </div>

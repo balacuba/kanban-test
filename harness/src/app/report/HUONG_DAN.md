@@ -64,8 +64,7 @@ Không đưa tài khoản / mật khẩu / client_secret vào code giao diện.
   Không tải được lịch sử trước đó thì dòng Tổng đếm như cũ.
   Bấm vào ô có Fail (TV: chọn ô bằng phím mũi tên rồi OK): mở bảng SN đang NG của công đoạn đó trong khung giờ đó
   (ô dòng Tổng: cả các khung giờ đang xem) — STT, Serial, Thời Gian, Mã Lỗi, Tên Lỗi, Vị Trí, Trạng Thái (không có cột Công
-  Đoạn vì đã chọn công đoạn); dòng dưới tiêu đề đếm theo
-  tên lỗi. Lấy từ cùng nguồn với Defect Distribution (bản ghi trạm sửa R_xxx) nên số SN = số Fail của ô.
+  Đoạn vì đã chọn công đoạn); không có dòng đếm theo tên lỗi dưới tiêu đề (bỏ từ bản 5.6). Lấy từ cùng nguồn với Defect Distribution (bản ghi trạm sửa R_xxx) nên số SN = số Fail của ô.
 - Phóng to: nút ⤢ ở góc phải tiêu đề của Defect Distribution, Kết quả theo công đoạn, Input / Output / Defect Detail,
   Tỷ lệ đạt / Input mở thành popup gần toàn màn hình (vẫn bấm được cột Pareto, đổi Theo ngày / tháng / năm / giờ; bảng
   công đoạn chữ to hơn, bấm ô Fail thì popup thu nhỏ và mở bảng SN); nút ✕, phím Esc
