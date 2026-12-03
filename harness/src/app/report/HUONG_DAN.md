@@ -55,6 +55,13 @@ Không đưa tài khoản / mật khẩu / client_secret vào code giao diện.
   đang lọc. Cuối bảng có dòng Tổng (tổng Pass / Fail từng công đoạn trong các khung giờ đang xem). Dưới tên công đoạn:
   số lỗi · tỷ lệ lỗi của chính công đoạn = Fail / (Pass + Fail). Dòng `testTime = "Ngoài khung giờ"` hiện thành dòng
   "Ngoài giờ" (dưới dòng Tổng, không cộng vào tổng) khi có số.
+  **Pass của dòng Tổng không tính SN đã qua công đoạn đó ở ngày trước** (bản 5.5, hàm `markPrior`): sản lượng của SN
+  đó đã tính cho ngày trước. Vd. OQC trả cả lô về Sensor rồi quét lại Sensor, hoặc SN chạy lại từ FNT1. Kanban hỏi
+  lịch sử test của các SN qua công đoạn trong các ngày đang xem với `testTime` < 0:00 ngày đầu; SN có bản ghi qua cùng
+  công đoạn thì bị trừ khỏi Pass của dòng Tổng, và khỏi SN input nếu là công đoạn đầu. Ví dụ 02/12/2026, 3 WO
+  (11122612201-1, 11122611202-1, 11122611201-1), Sensor: 89 lượt OK, trong đó 75 SN đã OK Sensor từ 20/11–28/11,
+  nên Tổng = 14. Các ô theo giờ vẫn là số lượt của get-daily-report (backend), nên cộng các ô có thể lớn hơn dòng Tổng.
+  Không tải được lịch sử trước đó thì dòng Tổng đếm như cũ.
   Bấm vào ô có Fail (TV: chọn ô bằng phím mũi tên rồi OK): mở bảng SN đang NG của công đoạn đó trong khung giờ đó
   (ô dòng Tổng: cả các khung giờ đang xem) — STT, Serial, Thời Gian, Mã Lỗi, Tên Lỗi, Vị Trí, Trạng Thái (không có cột Công
   Đoạn vì đã chọn công đoạn); dòng dưới tiêu đề đếm theo

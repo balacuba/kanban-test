@@ -63,7 +63,8 @@ interface KanbanData {
 // công đoạn lỗi theo SerialnumberErrorHistory ("" = chưa có), công đoạn SN được trả về sau khi sửa ("" = đang sửa),
 // trạng thái: đang sửa / đã sửa (đã trả về công đoạn) / OK (đã sửa và đã qua lại công đoạn được trả về)
 // Một lần SN qua (fail = false) hoặc lỗi (fail = true) tại công đoạn stage (stageId), trong khung giờ slot
-interface SnMark { stage: string; slot: number; sn: string; fail: boolean; wo: string; }
+// prior = SN đã qua công đoạn này trước ngày đầu đang xem (sản lượng đã tính cho ngày trước)
+interface SnMark { stage: string; slot: number; sn: string; fail: boolean; wo: string; prior?: boolean; }
 interface DefectRecord {
   code: string; stage: string; slot: number; sn: string; time: string; errorStage: string; returnStage: string; errorName: string;
   status: RepairStatus;
@@ -330,6 +331,8 @@ async function fetchDefectRecords(wo: string | string[], days: string[], auth: a
 // Pass của công đoạn X = bản ghi preStageName = X và stageName khác R_X; Fail của X = bản ghi stageName = R_X.
 // get-daily-report đếm số bản ghi, nên SN lỗi → sửa → qua lại bị đếm 2 lần; dòng Tổng dùng số SN khác nhau.
 // Bản ghi lịch sử test → từng lần SN qua / lỗi theo công đoạn; maxId = id lớn nhất (để lần sau chỉ tải bản ghi mới)
+// Bản ghi là một lần qua công đoạn pre: pre không phải trạm sửa và SN không bị chuyển sang trạm sửa
+const isPass = (st: string, pre: string) => !!pre && !/^R_/i.test(pre) && !/^R_/i.test(st);
 function toMarks(rows: any[]) {
   const marks: SnMark[] = [];
   let maxId = 0;
@@ -341,7 +344,7 @@ function toMarks(rows: any[]) {
     const slot = SLOT_HOUR.indexOf(Number(String(r.testTime || "").slice(11, 13)));
     const wo = String(r.workOrderCode || "").trim();
     if (/^R_/i.test(st)) marks.push({ stage: stageId(st.slice(2)), slot, sn, fail: true, wo });
-    else if (pre && !/^R_/i.test(pre)) marks.push({ stage: stageId(pre), slot, sn, fail: false, wo });
+    else if (isPass(st, pre)) marks.push({ stage: stageId(pre), slot, sn, fail: false, wo });
   });
   return { marks, maxId };
 }
@@ -378,7 +381,50 @@ async function fetchSnMarks(wo: string | string[], days: string[], auth: any, re
   // Tối đa 3 ngày cùng lúc (server chịu tải kém)
   const out: SnMark[][] = [];
   for (let i = 0; i < days.length; i += 3) out.push(...await Promise.all(days.slice(i, i + 3).map(one)));
-  return ([] as SnMark[]).concat(...out);
+  const marks = ([] as SnMark[]).concat(...out);
+  // Không tải được lịch sử trước đó: đếm như cũ (mọi SN qua trong các ngày đang xem)
+  return markPrior(marks, days[0], auth).catch(() => marks);
+}
+
+// SN đã qua công đoạn trước ngày from (vd. OQC trả lô về Sensor, quét lại Sensor ngày sau; SN chạy lại từ FNT1):
+// sản lượng đã tính cho ngày trước nên dòng Tổng của ngày đang xem không tính lại. Lịch sử trước from không đổi
+// nên nhớ theo "from|SN" → các công đoạn đã qua; mỗi lần tải chỉ hỏi SN mới.
+const priorCache = new Map<string, Set<string>>();
+async function markPrior(marks: SnMark[], from: string, auth: any): Promise<SnMark[]> {
+  const sns = Array.from(new Set(marks.filter(m => !m.fail).map(m => m.sn))).filter(sn => !priorCache.has(`${from}|${sn}`));
+  const chunks: string[][] = [];
+  for (let i = 0; i < sns.length; i += 200) chunks.push(sns.slice(i, i + 200));
+  const found = new Map<string, Set<string>>();
+  await pool(chunks, async list => {
+    for (let offset = 0; offset < HISTORY_PAGE * 20; offset += HISTORY_PAGE) {
+      const res = await withRetry(() => axios.post(`${PLANNING_API_URL}/rest/entities/ProductSerialNumberTestHistory/search`, {
+        filter: {
+          conditions: [
+            { property: "serialNumber", operator: "in", value: list },
+            { property: "testTime", operator: "<", value: `${from}T00:00:00` }
+          ]
+        },
+        sort: "id",
+        limit: HISTORY_PAGE,
+        offset
+      }, auth));
+      const rows = asArray(res.data);
+      rows.forEach(r => {
+        const st = String(r.stageName || "").trim(), pre = String(r.preStageName || "").trim();
+        if (!isPass(st, pre)) return;
+        const sn = String(r.serialNumber || "").trim();
+        found.set(sn, (found.get(sn) || new Set<string>()).add(stageId(pre)));
+      });
+      if (rows.length < HISTORY_PAGE) break;
+    }
+  });
+  // Chỉ nhớ khi đã hỏi xong mọi SN (lỗi giữa chừng thì ném ra, lần sau hỏi lại)
+  sns.forEach(sn => priorCache.set(`${from}|${sn}`, found.get(sn) || new Set<string>()));
+  while (priorCache.size > 50000) priorCache.delete(priorCache.keys().next().value as string);
+  return marks.map(m => {
+    const s = !m.fail && priorCache.get(`${from}|${m.sn}`);
+    return s && s.has(m.stage) ? { ...m, prior: true } : m;
+  });
 }
 
 const zeros = (n: number) => {
@@ -511,13 +557,14 @@ function computeView(d: KanbanData, shiftIndex: number, from: number, to: number
   const totals = sel.map((j, k) => {
     const recPass = sum(rows.map(r => r.cells[k][0])), recFail = sum(rows.map(r => r.cells[k][1]));
     if (!d.snMarks) return [recPass, recFail];
-    const id = stageId(d.stages[j].name), pass = new Set<string>(), fail = new Set<string>();
+    const id = stageId(d.stages[j].name), pass = new Set<string>(), fail = new Set<string>(), prior = new Set<string>();
     let nPass = 0, nFail = 0;
     d.snMarks.forEach(m => {
       if (m.stage !== id || hrs.indexOf(m.slot) < 0) return;
-      if (m.fail) { nFail++; fail.add(m.sn); } else { nPass++; pass.add(m.sn); }
+      if (m.fail) { nFail++; fail.add(m.sn); } else { nPass++; pass.add(m.sn); if (m.prior) prior.add(m.sn); }
     });
-    return [snCount(pass.size, nPass, recPass), snCount(fail.size, nFail, recFail)];
+    // Pass: bỏ SN đã qua công đoạn này ở ngày trước (sản lượng đã tính cho ngày đó)
+    return [Math.max(0, snCount(pass.size, nPass, recPass) - prior.size), snCount(fail.size, nFail, recFail)];
   });
   // Đủ công đoạn thì dùng tổng lỗi theo giờ của backend; đang lọc công đoạn thì cộng Fail các công đoạn đang chọn
   const useBackendFail = sel.length === d.stages.length && d.hasFailTable;
@@ -1616,15 +1663,18 @@ const KanbanScreen = () => {
     // AOI-BOT không được tính là input lần nữa)
     const first = new Map<string, string>();
     data.products.forEach(p => { if (p.inputGroup && p.inputGroup !== "—") first.set(p.wo, stageId(p.inputGroup)); });
-    const sns = new Set<string>();
+    const sns = new Set<string>(), prior = new Set<string>();
     let nPass = 0;
     data.snMarks.forEach(m => {
       if (first.get(m.wo) !== m.stage || view.hrs.indexOf(m.slot) < 0) return;
       sns.add(m.sn);
       if (!m.fail) nPass++;
+      if (m.prior) prior.add(m.sn);
     });
+    // SN đã vào công đoạn đầu ở ngày trước (chạy lại) không tính là input lần nữa; SN vừa có lần prior vừa có lần
+    // lỗi vẫn đã vào từ trước nên cũng bỏ
     // Lịch sử test thiếu bản ghi công đoạn đầu: cộng phần thiếu theo Input của báo cáo
-    return snCount(sns.size, nPass, sum(view.input));
+    return Math.max(0, snCount(sns.size, nPass, sum(view.input)) - prior.size);
   }, [data, view]);
   // Số SN lỗi trong ca / khung giờ / công đoạn đang xem (SN khác nhau)
   const defectSns = useMemo(() => {
@@ -1810,7 +1860,7 @@ const KanbanScreen = () => {
 
   return (
     // data-kanban-version: kiểm tra bản đang chạy trên server (F12 → Elements, hoặc Console: document.querySelector(".wo-dash").dataset.kanbanVersion)
-    <div className="wo-dash" ref={rootRef} data-kanban-version="5.4 · 2026-11-25">
+    <div className="wo-dash" ref={rootRef} data-kanban-version="5.5 · 2026-12-03">
       <FilterBar
         open={filtersOpen} onOpen={setFiltersOpen}
         products={products} product={product} onProduct={onProduct}
